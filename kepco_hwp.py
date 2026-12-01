@@ -288,11 +288,33 @@ def _title_alpha(template_bytes):
     return alpha * region
 
 
-def prepare_banner(data, add_title=False, title_color=(0, 0, 0), template_bytes=None):
+def ensure_title(png_bytes, template_bytes):
+    """배너에 제목('주요 언론 보도', 검정)이 없으면 원래 자리에 넣어 PNG로 돌려준다.
+
+    이미 제목이 들어 있으면(글자 자리가 이미 검게 칠해져 있으면) 그대로 돌려준다.
+    """
+    import numpy as np
+    from PIL import Image
+    im = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    if im.size != BANNER_SIZE:
+        im = im.resize(BANNER_SIZE, Image.LANCZOS)
+    alpha = _title_alpha(template_bytes)
+    rgb = np.asarray(im, dtype=float)
+    core = alpha > 0.99
+    lum = (rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114)
+    if core.any() and lum[core].mean() < 50:
+        return png_bytes  # 이미 제목이 있다
+    mixed = rgb * (1 - alpha[..., None])  # 검정 글자
+    out = io.BytesIO()
+    Image.fromarray(mixed.round().astype("uint8"), "RGB").save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+def prepare_banner(data, template_bytes=None):
     """업로드한 이미지(png/jpg)를 양식 배너 크기(1294×304) PNG로 맞춘다.
 
     비율이 다르면 가운데를 기준으로 잘라 내고, 작은 이미지는 키운다.
-    add_title=True면 기본 배너의 제목('주요 언론 보도')을 같은 자리에 얹는다.
+    template_bytes를 주면 제목('주요 언론 보도', 검정)을 같은 자리에 넣는다.
     반환: (png 바이트, 안내문 또는 '')
     """
     from PIL import Image, ImageOps
@@ -307,16 +329,12 @@ def prepare_banner(data, add_title=False, title_color=(0, 0, 0), template_bytes=
     if im.width < BANNER_SIZE[0] * 0.7:
         note += (" " if note else "") + "이미지가 작아 인쇄하면 흐릴 수 있습니다."
     fitted = ImageOps.fit(im, BANNER_SIZE, Image.LANCZOS, centering=(0.5, 0.5))
-    if add_title and template_bytes:
-        import numpy as np
-        alpha = _title_alpha(template_bytes)
-        rgb = np.asarray(fitted.convert("RGB"), dtype=float)
-        color = np.array(title_color, dtype=float).reshape(1, 1, 3)
-        mixed = rgb * (1 - alpha[..., None]) + color * alpha[..., None]
-        fitted = Image.fromarray(mixed.round().astype("uint8"), "RGB").convert("RGBA")
     out = io.BytesIO()
     fitted.save(out, format="PNG", optimize=True)
-    return out.getvalue(), note
+    png = out.getvalue()
+    if template_bytes:
+        png = ensure_title(png, template_bytes)
+    return png, note
 
 
 def to_bmp(img, width, height):
