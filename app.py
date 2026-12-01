@@ -337,6 +337,8 @@ def kepco_generate():
     kosdaq_img = kepco_images.render_kosdaq(idx["kosdaq"])
     template = load_kepco_template()
     banner_png, _ = current_banner()
+    if banner_png:
+        banner_png = kepco_hwp.ensure_title(banner_png, template)  # 제목이 빠져 있으면 자동으로 넣는다
     hwp = kepco_hwp.fill_template(
         template, finance, energy,
         kepco_hwp.to_bmp(kospi_img, 254, 70), kepco_hwp.to_bmp(kosdaq_img, 218, 66),
@@ -1319,19 +1321,13 @@ elif st.session_state.page == "efficiency":
                 else:
                     st.warning("영구 저장 설정이 아직 없습니다. 지금 바꾼 이미지는 이 접속에서만 유지됩니다. "
                                "(설정 방법은 안내문 참고: Streamlit Secrets에 GITHUB_TOKEN, GITHUB_REPO 등록)")
-                add_title = st.checkbox("제목 글자('주요 언론 보도') 자동으로 넣기", value=True, key="kp_banner_title")
-                title_color = (0, 0, 0)
-                if add_title:
-                    pick = st.radio("제목 글자 색", ["검정", "흰색"], key="kp_banner_title_color", horizontal=True)
-                    title_color = (255, 255, 255) if pick == "흰색" else (0, 0, 0)
                 new_banner = st.file_uploader(
                     "새 배너 이미지 (PNG/JPG, 권장 가로 1294 × 세로 304 픽셀)",
                     type=["png", "jpg", "jpeg"], key="kp_banner_upload")
                 if new_banner is not None:
                     try:
                         prepared, note = kepco_hwp.prepare_banner(
-                            new_banner.getvalue(), add_title=add_title, title_color=title_color,
-                            template_bytes=load_kepco_template())
+                            new_banner.getvalue(), template_bytes=load_kepco_template())
                         show_image(prepared, caption="변경될 배너 미리보기")
                         if note:
                             st.info(note)
