@@ -72,70 +72,6 @@ def today_title():
     return f"'{now:%y}. {now.month}. {now.day}({WEEKDAYS[now.weekday()]})"
 
 
-def build_mcst_summary(df):
-    """문체부 언론보도요약 매크로(엑셀 VBA '언론보도요약')와 같은 규칙으로 텍스트를 만듭니다.
-    입력 열 순서: A 기사제목, B 매체명, C 지면, D 원문URL, E 네이버URL (1행은 제목줄)
-    - 매체명이 비어 있는 줄은 분류 제목(<문체부 관련>, *문화예술 ...)
-    - 같은 기사(네이버URL, 없으면 원문URL)가 여러 번 나오면 지면을 합쳐 한 번만 씁니다. (중복 기사 모음은 만들지 않음)"""
-    FIXED_TOP = "<문체부 관련>"  # 항상 첫 대제목으로 고정
-    now = datetime.now(KST)
-    rows = []
-    for _, r in df.iloc[:, :5].iterrows():
-        vals = ["" if (v is None or str(v).lower() == "nan") else str(v).strip() for v in r.tolist()]
-        vals += [""] * (5 - len(vals))
-        rows.append(vals)  # 제목, 매체, 지면, 원문URL, 네이버URL
-
-    def key_of(row):
-        return row[4] if row[4] else row[3]
-
-    # 1단계: 중복 체크 + 지면 합치기
-    page_by_key, first_idx, dup_idx = {}, set(), []
-    for i, row in enumerate(rows):
-        title, media, page = row[0], row[1], row[2]
-        k = key_of(row)
-        if title and media and k:
-            if k not in page_by_key:
-                page_by_key[k] = page
-                first_idx.add(i)
-            else:
-                existing = page_by_key[k]
-                if page:
-                    if existing == "":
-                        existing = page
-                    elif page not in existing:
-                        existing = existing + ", " + page
-                    page_by_key[k] = existing
-                dup_idx.append(i)
-
-    def article_lines(title, media, page, url):
-        head = f"■ {title} ({media}, {page})" if page else f"■ {title} ({media})"
-        out = [head]
-        if url:
-            out.append(url)
-        out.append("")
-        return out
-
-    # 2단계: 본문
-    lines = [f"{now:%m.%d}({WEEKDAYS[now.weekday()]}) 조간 언론보도 요약입니다", "", FIXED_TOP, ""]
-    for i, row in enumerate(rows):
-        title, media, page = row[0], row[1], row[2]
-        if not title:
-            continue
-        if not media and title.replace(" ", "") == FIXED_TOP.replace(" ", ""):
-            continue  # 맨 위 고정 대제목과 같은 줄은 중복이므로 건너뜀
-        k = key_of(row)
-        if not media:
-            if title.replace(" ", "").startswith("<국정") and lines and lines[-1] == "":
-                lines.append("")  # <국정전반> 위에는 공백 두 줄
-            lines += [title, ""]
-        elif i in first_idx or not k:
-            if k:
-                page = page_by_key[k]
-            lines += article_lines(title, media, page, k)
-
-    return "\n".join(lines).rstrip("\n") + "\n"
-
-
 # ==================================================
 # 2. 화면 및 서브탭 이동
 # ==================================================
@@ -260,6 +196,76 @@ def load_kepco_template():
     raise FileNotFoundError("KepcoReport_v6.zip(또는 template.hwp)를 찾을 수 없습니다.")
 
 
+BANNER_FILE = BASE_DIR / "banner_current.png"
+
+
+def show_image(data, caption=None):
+    try:
+        st.image(data, caption=caption, use_container_width=True)
+    except TypeError:  # 오래된 Streamlit 버전
+        st.image(data, caption=caption, use_column_width=True)
+
+
+def banner_github_conf():
+    """Streamlit Secrets에 저장 설정이 있으면 돌려준다 (없으면 None)."""
+    try:
+        token = st.secrets.get("GITHUB_TOKEN")
+        repo = st.secrets.get("GITHUB_REPO")
+        branch = st.secrets.get("GITHUB_BRANCH", "main")
+    except Exception:
+        return None
+    if token and repo:
+        return {"token": str(token), "repo": str(repo).strip(), "branch": str(branch).strip() or "main"}
+    return None
+
+
+def current_banner():
+    """(png 바이트 또는 None, 설명). None이면 양식에 들어 있는 기본 배너를 쓴다."""
+    data = st.session_state.get("kp_banner_bytes")
+    if data:
+        return data, "방금 변경한 이미지"
+    if BANNER_FILE.is_file():
+        try:
+            # 깃허브에 직접 올린 파일도 크기가 달라도 양식 크기로 맞춰서 쓴다
+            return kepco_hwp.prepare_banner(BANNER_FILE.read_bytes())[0], "저장된 이미지"
+        except Exception:
+            pass
+    return None, "기본 이미지 (가을)"
+
+
+def save_banner_to_github(png, conf):
+    """banner_current.png를 깃허브 저장소에 올려(커밋) 다음에도 남게 한다."""
+    api = "https://api.github.com/repos/%s/contents/%s" % (conf["repo"], BANNER_FILE.name)
+    headers = {"Authorization": "Bearer " + conf["token"],
+               "Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    try:
+        r = requests.get(api, headers=headers, params={"ref": conf["branch"]}, timeout=20)
+        if r.status_code == 200:
+            sha = r.json().get("sha")
+        elif r.status_code == 404:
+            sha = None
+        elif r.status_code in (401, 403):
+            return False, "깃허브 토큰이 거부되었습니다 (만료되었거나 권한이 부족합니다)."
+        else:
+            return False, "깃허브 확인 실패 (HTTP %s)" % r.status_code
+        body = {"message": "상단 배너 이미지 변경 (%s)" % datetime.now(KST).strftime("%Y-%m-%d"),
+                "content": base64.b64encode(png).decode("ascii"),
+                "branch": conf["branch"]}
+        if sha:
+            body["sha"] = sha
+        r = requests.put(api, headers=headers, json=body, timeout=40)
+        if r.status_code in (200, 201):
+            return True, "깃허브에 저장했습니다."
+        if r.status_code in (401, 403):
+            return False, "깃허브 토큰에 쓰기 권한이 없습니다 (Contents: Read and write 필요)."
+        if r.status_code == 404:
+            return False, "저장소를 찾을 수 없습니다. GITHUB_REPO 값을 확인해 주세요."
+        return False, "깃허브 저장 실패 (HTTP %s)" % r.status_code
+    except Exception as exc:
+        return False, "깃허브 연결 오류: %s" % exc
+
+
 def kepco_collect_cb():
     """[자동 수집] 버튼: 값을 모아 입력칸에 채운다."""
     data = kepco_collect.collect_all()
@@ -330,10 +336,11 @@ def kepco_generate():
     kospi_img = kepco_images.render_kospi(idx["kospi"])
     kosdaq_img = kepco_images.render_kosdaq(idx["kosdaq"])
     template = load_kepco_template()
+    banner_png, _ = current_banner()
     hwp = kepco_hwp.fill_template(
         template, finance, energy,
         kepco_hwp.to_bmp(kospi_img, 254, 70), kepco_hwp.to_bmp(kosdaq_img, 218, 66),
-        now.replace(tzinfo=None))
+        now.replace(tzinfo=None), banner_png=banner_png)
 
     def b64(im):
         buf = io.BytesIO()
@@ -654,36 +661,6 @@ footer {{
     color: #0d1c59 !important;
     background-color: #ffffff !important;
     font-weight: 600 !important;
-}}
-
-/* 중기부 조간 요약: TXT 다운로드 버튼 (파란색 둥근 버튼) */
-.st-key-download_mss_txt button,
-.st-key-download_mcst_txt button {{
-    background: #0f4fc0 !important;
-    color: #ffffff !important;
-    border: 1px solid #9bb8ee !important;
-    border-radius: 10px !important;
-    font-weight: 700 !important;
-    padding: 8px 18px !important;
-}}
-.st-key-download_mss_txt button:hover,
-.st-key-download_mcst_txt button:hover {{
-    background: #1a63e0 !important;
-    color: #ffffff !important;
-}}
-.st-key-download_mss_txt button p,
-.st-key-download_mcst_txt button p {{
-    color: #ffffff !important;
-}}
-
-/* 중기부 조간 요약 미리보기: 글자색 검정 */
-.st-key-mss_preview textarea,
-.st-key-mcst_preview textarea {{
-    color: #000000 !important;
-    -webkit-text-fill-color: #000000 !important;
-    font-size: 18px !important;
-    line-height: 1.7 !important;
-    font-weight: 400 !important;
 }}
 
 .st-key-editor_home button,
@@ -1281,6 +1258,43 @@ elif st.session_state.page == "efficiency":
                     st.caption(f"마지막 수집 {ss.kp_collected_at} (한국시간) — 수집 시각의 최신 공개값이며 "
                                "실시간 가격을 보장하지 않습니다.")
 
+                st.markdown("### 🍂 상단 배너 이미지 (분기마다 교체)")
+                banner_bytes, banner_label = current_banner()
+                if banner_bytes is None:
+                    try:
+                        banner_bytes = kepco_hwp.default_banner(load_kepco_template())
+                    except Exception:
+                        banner_bytes = None
+                if banner_bytes:
+                    show_image(banner_bytes, caption="현재 배너: " + banner_label)
+                gh_conf = banner_github_conf()
+                if gh_conf:
+                    st.caption("바꾼 이미지는 저장되어 다음에 접속해도 그대로 남습니다. "
+                               "저장하면 1~2분 안에 앱이 자동으로 다시 시작될 수 있으니, "
+                               "만들던 보고서가 있으면 먼저 내려받아 주세요.")
+                else:
+                    st.warning("영구 저장 설정이 아직 없습니다. 지금 바꾼 이미지는 이 접속에서만 유지됩니다. "
+                               "(설정 방법은 안내문 참고: Streamlit Secrets에 GITHUB_TOKEN, GITHUB_REPO 등록)")
+                new_banner = st.file_uploader(
+                    "새 배너 이미지 (PNG/JPG, 권장 가로 1294 × 세로 304 픽셀, 제목 글자 포함한 완성본)",
+                    type=["png", "jpg", "jpeg"], key="kp_banner_upload")
+                if new_banner is not None:
+                    try:
+                        prepared, note = kepco_hwp.prepare_banner(new_banner.getvalue())
+                        show_image(prepared, caption="변경될 배너 미리보기")
+                        if note:
+                            st.info(note)
+                        if st.button("이 이미지로 변경하고 저장", key="kp_banner_save", type="primary"):
+                            ss.kp_banner_bytes = prepared
+                            ss.pop("kp_result", None)
+                            if gh_conf:
+                                ok, msg = save_banner_to_github(prepared, gh_conf)
+                                (st.success if ok else st.error)(msg + ("" if ok else " 이 접속에서는 새 이미지가 적용됩니다."))
+                            else:
+                                st.success("이 접속에서 새 이미지가 적용됩니다. (영구 저장은 설정이 필요합니다)")
+                    except Exception as exc:
+                        st.error("이미지를 읽을 수 없습니다: %s" % exc)
+
                 st.markdown("### 주가 · 환율")
                 for key, label in labels.items():
                     c1, c2, c3 = st.columns([3, 3, 3])
@@ -1445,34 +1459,26 @@ elif st.session_state.page == "summary":
                         if st.button("🚀 요청 양식으로 TXT 변환", key="run_mss_python", type="primary"):
                             with st.spinner("요청하신 양식에 맞춰 변환 중..."):
 
-                                # 실제 엑셀 열 이름 기준으로 기사와 URL을 매칭합니다.
                                 cleaned_df = df_mss.dropna(how="all").fillna("")
-                                cleaned_df.columns = [str(c).strip() for c in cleaned_df.columns]
-                                required = ["기사 제목", "매체명"]
-                                missing = [c for c in required if c not in cleaned_df.columns]
-                                if missing:
-                                    raise ValueError(f"필수 열이 없습니다: {', '.join(missing)}")
 
-                                txt_lines = [f"< {today_title()}, 조간 주요 보도 >\n\n"]
-                                for _, row in cleaned_df.iterrows():
-                                    title = str(row.get("기사 제목", "")).strip()
-                                    press = str(row.get("매체명", "")).strip()
-                                    if not title:
-                                        continue
-                                    if title.startswith("■"):
-                                        txt_lines.append(f"{title}\n\n")
-                                        continue
-                                    if not press:
-                                        continue
+                                txt_lines = []
+                                txt_lines.append(f"< {today_title()}, 조간 주요 보도 >\n\n")
+                                txt_lines.append("■ 우리부 관련\n\n")
 
-                                    naver_url = str(row.get("Naver수집URL", "")).strip()
-                                    original_url = str(row.get("기사URL", "")).strip()
-                                    url = next((u for u in (naver_url, original_url)
-                                                if u.startswith(("https://", "http://"))), "")
-                                    txt_lines.append(f"ㅇ {press}, {title}\n")
-                                    if url:
-                                        txt_lines.append(f"{url}\n")
-                                    txt_lines.append("\n")
+                                for idx, row in cleaned_df.iterrows():
+                                    row_vals = [str(val).strip() for val in row.values if str(val).strip() != ""]
+                                    if len(row_vals) >= 2:
+                                        press = row_vals[0]
+                                        title = row_vals[1]
+                                        link = row_vals[2] if len(row_vals) > 2 else ""
+
+                                        txt_lines.append(f"ㅇ {press}, {title}\n")
+                                        if link:
+                                            txt_lines.append(f"{link}\n\n")
+                                        else:
+                                            txt_lines.append("\n")
+                                    elif len(row_vals) == 1:
+                                        txt_lines.append(f"ㅇ {row_vals[0]}\n\n")
 
                                 text_content = "".join(txt_lines)
 
@@ -1480,7 +1486,7 @@ elif st.session_state.page == "summary":
                             st.text_area("변환된 텍스트 미리보기", text_content, height=350, key="mss_preview")
 
                             st.download_button(
-                                label="TXT 다운로드",
+                                label="📥 양식 맞춤 텍스트 파일 다운로드 (.txt)",
                                 data=text_content.encode("utf-8-sig"),
                                 file_name="중기부_조간요약_양식적용.txt",
                                 mime="text/plain",
@@ -1495,36 +1501,8 @@ elif st.session_state.page == "summary":
                 """
                 <div class="sub-page-container">
                     <h2>🏛️ 2. 문체부 조간 요약</h2>
-                    <p>기사 목록 엑셀을 올리면 문체부 언론보도 요약 텍스트로 만들어 드립니다. (엑셀 매크로 '언론보도요약'과 같은 규칙)</p>
+                    <p>문화체육관광부 관련 조간 뉴스 및 주요 동향 요약 공간입니다.</p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-
-            with st.container():
-                st.markdown("### 📂 기사 목록 엑셀 업로드")
-                st.caption("열 순서: 기사제목 / 매체명 / 지면 / 원문URL / 네이버URL (1행은 제목줄). '기사 목록' 시트가 있으면 그 시트를, 없으면 첫 번째 시트를 사용합니다.")
-                uploaded_mcst_file = st.file_uploader(
-                    "문체부 기사 목록 파일 (.xlsx, .xlsm, .xls)",
-                    type=["xlsx", "xlsm", "xls"],
-                    key="mcst_uploader"
-                )
-
-                if uploaded_mcst_file is not None:
-                    try:
-                        excel_mcst = pd.ExcelFile(uploaded_mcst_file)
-                        sheet_pick = "기사 목록" if "기사 목록" in excel_mcst.sheet_names else excel_mcst.sheet_names[0]
-                        df_mcst = pd.read_excel(excel_mcst, sheet_name=sheet_pick, header=None, dtype=str).iloc[1:]
-                        st.success(f"데이터 로드 성공! ('{sheet_pick}' 시트, 총 {len(df_mcst)}행 감지)")
-
-                        mcst_text = build_mcst_summary(df_mcst)
-                        st.text_area("문체부 언론보도 요약 미리보기", mcst_text, height=450, key="mcst_preview")
-                        st.download_button(
-                            label="TXT 다운로드",
-                            data=mcst_text.encode("utf-8-sig"),
-                            file_name=f"문체부_조간요약_{datetime.now(KST):%Y%m%d}.txt",
-                            mime="text/plain",
-                            key="download_mcst_txt"
-                        )
-                    except Exception as exc:
-                        st.error(f"데이터를 처리하는 도중 오류가 발생했습니다: {exc}")
