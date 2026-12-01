@@ -151,7 +151,8 @@ def build_values(finance, energy, now):
     return cmp
 
 
-def fill_template(template_bytes, finance, energy, kospi_bmp, kosdaq_bmp, now, check_hash=True):
+def fill_template(template_bytes, finance, energy, kospi_bmp, kosdaq_bmp, now, check_hash=True,
+                  banner_png=None):
     """양식에 값을 채운 HWP 바이트를 돌려준다."""
     if check_hash and hashlib.sha256(template_bytes).hexdigest().upper() != TEMPLATE_SHA256:
         raise ValueError("기본 양식이 변경되었습니다. 제공된 template.hwp를 사용해 주세요.")
@@ -215,6 +216,9 @@ def fill_template(template_bytes, finance, energy, kospi_bmp, kosdaq_bmp, now, c
     store.write("PrvText", preview.encode("utf-16-le"))
     store.write("BinData/BIN0001.bmp", compress(kospi_bmp))
     store.write("BinData/BIN0002.bmp", compress(kosdaq_bmp))
+    if banner_png:
+        # 상단 배너(BIN0003.png)는 양식에서 '압축 안 함'으로 저장되어 있어 그대로 바꿔 넣는다
+        store.write(BANNER_STREAM, banner_png)
     try:
         store.remove("PrvImage")
     except KeyError:
@@ -261,6 +265,38 @@ def paragraph_texts(hwp_bytes):
             if t:
                 out.append(t)
     return out
+
+
+BANNER_STREAM = "BinData/BIN0003.png"
+BANNER_SIZE = (1294, 304)  # 양식 상단 배너의 원본 크기(가로×세로 픽셀)
+
+
+def default_banner(template_bytes):
+    """양식에 들어 있는 기본 배너 PNG를 꺼낸다."""
+    return CFB.from_bytes(template_bytes).read(BANNER_STREAM)
+
+
+def prepare_banner(data):
+    """업로드한 이미지(png/jpg)를 양식 배너 크기(1294×304) PNG로 맞춘다.
+
+    비율이 다르면 가운데를 기준으로 잘라 내고, 작은 이미지는 키운다.
+    반환: (png 바이트, 안내문 또는 '')
+    """
+    from PIL import Image, ImageOps
+    im = Image.open(io.BytesIO(data))
+    im = ImageOps.exif_transpose(im).convert("RGBA")
+    note = ""
+    ratio = im.width / im.height
+    target = BANNER_SIZE[0] / BANNER_SIZE[1]
+    if abs(ratio - target) / target > 0.08:
+        note = ("올린 이미지의 가로세로 비율이 양식 배너(약 4.3:1)와 달라 가운데 기준으로 잘렸습니다. "
+                "가로 1294 × 세로 304 픽셀로 만들어 올리면 잘리지 않습니다.")
+    if im.width < BANNER_SIZE[0] * 0.7:
+        note += (" " if note else "") + "이미지가 작아 인쇄하면 흐릴 수 있습니다."
+    fitted = ImageOps.fit(im, BANNER_SIZE, Image.LANCZOS, centering=(0.5, 0.5))
+    out = io.BytesIO()
+    fitted.save(out, format="PNG", optimize=True)
+    return out.getvalue(), note
 
 
 def to_bmp(img, width, height):
