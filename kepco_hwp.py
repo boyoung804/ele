@@ -173,7 +173,6 @@ def fill_template(template_bytes, finance, energy, kospi_bmp, kosdaq_bmp, now, c
 
     pairs = [
         ("2026.10.23(금)조간", label, -1),
-        ("(Dubai)", "(Dubai 선물)", -1),
         ("28,500원", domestic["priceText"] + "원", -1),
         ("▼350", format_change(domestic), change_shape(domestic)),
         ("10.72USD", us["priceText"] + "USD", -1),
@@ -277,12 +276,18 @@ def default_banner(template_bytes):
 
 
 def _title_alpha(template_bytes):
-    """기본 배너에서 '주요 언론 보도' 제목 글자만 뽑아 투명도 지도(0~1)로 만든다."""
+    """기본 배너에서 '주요 언론 보도' 제목 글자만 뽑아 투명도 지도(0~1)로 만든다.
+
+    주변 배경 밝기를 기준으로 글자의 진하기를 계산해서, 글자 가장자리까지 원본과 거의 같게 얹는다.
+    """
     import numpy as np
-    from PIL import Image
+    from PIL import Image, ImageFilter
     base = Image.open(io.BytesIO(default_banner(template_bytes))).convert("L")
     lum = np.asarray(base, dtype=float)
-    alpha = np.clip((110.0 - lum) / 60.0, 0.0, 1.0)   # 검정 글자일수록 1
+    bg = base.filter(ImageFilter.MaxFilter(15))
+    bg = np.asarray(bg.filter(ImageFilter.GaussianBlur(4)), dtype=float)
+    alpha = np.clip(1.0 - lum / np.maximum(bg, 1.0), 0.0, 1.0)
+    alpha = np.where(alpha < 0.04, 0.0, alpha)
     region = np.zeros_like(alpha)
     region[92:198, 495:1172] = 1.0                      # 제목이 있는 자리만
     return alpha * region
@@ -388,7 +393,7 @@ def preview_html(finance, energy, now, kospi_b64, kosdaq_b64):
   <tr><th style="{th}" colspan="4">SMP(육지) <span style="font-weight:400;font-size:12px;">(단위:원/kWh)</span></th></tr>
   <tr><th style="{th}">날 짜</th><th style="{th}">평균가</th><th style="{th}">전년대비(2025년 평균 {BASELINE['smp']['2025']})</th><th style="{th}">2024년 평균 {BASELINE['smp']['2024']}</th></tr>
   <tr><td style="{td}">{cell_date}</td><td style="{td}">{e(sm['priceText'])}</td><td style="{td}">{ech(cmp['smp']['2025'])}</td><td style="{td}">{ech(cmp['smp']['2024'])}</td></tr>
-  <tr><th style="{th}" colspan="4">유 가(Dubai 선물) <span style="font-weight:400;font-size:12px;">(단위:$/bbl)</span></th></tr>
+  <tr><th style="{th}" colspan="4">유 가(Dubai) <span style="font-weight:400;font-size:12px;">(단위:$/bbl)</span></th></tr>
   <tr><th style="{th}">날 짜</th><th style="{th}">가 격</th><th style="{th}">전년대비(2025년 평균 {BASELINE['dubai']['2025']})</th><th style="{th}">2024년 평균 {BASELINE['dubai']['2024']}</th></tr>
   <tr><td style="{td}">{cell_date}</td><td style="{td}">{e(du['priceText'])}</td><td style="{td}">{ech(cmp['dubai']['2025'])}</td><td style="{td}">{ech(cmp['dubai']['2024'])}</td></tr>
  </table>
