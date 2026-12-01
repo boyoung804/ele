@@ -1366,7 +1366,7 @@ elif st.session_state.page == "efficiency":
                 st.markdown("### SMP · 유가")
                 c1, c2 = st.columns(2)
                 c1.text_input("SMP 육지 가중평균 (원/kWh)", key="kp_smp_price")
-                c2.text_input("두바이유 선물 (USD/bbl)", key="kp_dubai_price")
+                c2.text_input("두바이유 (USD/bbl)", key="kp_dubai_price")
                 for key, label in (("smp", "SMP"), ("dubai", "두바이유")):
                     if status.get(key):
                         st.warning(f"{label}: 자동 수집 실패 — 직접 입력해 주세요. ({status[key]})")
