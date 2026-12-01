@@ -356,7 +356,6 @@ def kepco_generate():
         "hwp": hwp,
         "name": "한전_주가지수_%s.hwp" % now.strftime("%Y%m%d_%H%M%S"),
         "preview": preview,
-        "texts": kepco_hwp.paragraph_texts(hwp),
     }
 
 
@@ -753,11 +752,6 @@ footer {{
     padding: 0 8px;
 }}
 
-.st-key-kepco_result p,
-.st-key-kepco_result span {{
-    color: #ffffff;
-}}
-
 /* ===== 글자색 보정 (테마와 상관없이 항상 보이도록 색을 직접 지정) ===== */
 /* 남색 배경 위의 글자 = 흰색 */
 .st-key-editor_page_container [data-testid="stWidgetLabel"] *,
@@ -768,7 +762,7 @@ footer {{
 .st-key-editor_page_container [data-testid="stExpander"] summary,
 .st-key-editor_page_container [data-testid="stExpander"] summary *,
 .st-key-editor_page_container [data-testid="stFileUploaderFile"] *,
-.st-key-editor_page_container [data-testid="stMarkdownContainer"]:not([data-testid="stAlert"] *):not(button *) * {{
+.st-key-editor_page_container [data-testid="stMarkdownContainer"]:not([data-testid="stAlert"] *):not(button *) *:not(.kepco-preview):not(.kepco-preview *) {{
     color: #ffffff !important;
 }}
 
@@ -1397,8 +1391,6 @@ elif st.session_state.page == "efficiency":
                             type="primary",
                         )
                         st.markdown(result["preview"], unsafe_allow_html=True)
-                        with st.expander("한글 파일 안의 글자 전체 보기"):
-                            st.text("\n".join(result["texts"]))
 
             with st.expander("💻 PC용 원본 프로그램 (참고)"):
                 if KEPCO_ZIP_PATH.is_file():
