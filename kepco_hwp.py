@@ -379,7 +379,7 @@ def preview_html(finance, energy, now, kospi_b64, kosdaq_b64):
     def ech(v):
         return '<span style="color:%s;font-weight:700">%s</span>' % (_energy_color(v), e(format_energy_change(v)))
     html = f"""
-<div style="background:#fff;color:#172b48;border-radius:12px;padding:24px 28px;max-width:1000px;margin:8px auto 8px;font-family:'KoPubDotum','Malgun Gothic',sans-serif;">
+<div class="kepco-preview" style="background:#fff;color:#172b48;border-radius:12px;padding:24px 28px;max-width:1000px;margin:8px auto 8px;font-family:'KoPubDotum','Malgun Gothic',sans-serif;">
  <div style="text-align:center;font-size:22px;font-weight:800;margin-bottom:4px;">{e(date_label(now))}</div>
  <div style="text-align:center;color:#6b7a99;font-size:13px;margin-bottom:16px;">홍보처 편집 : OOO(061-OOOO), OOO(061-OOOO)</div>
  <table style="width:100%;border-collapse:collapse;font-size:15px;margin-bottom:18px;">
