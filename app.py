@@ -756,6 +756,50 @@ footer {{
     color: #ffffff;
 }}
 
+/* ===== 글자색 보정 (테마와 상관없이 항상 보이도록 색을 직접 지정) ===== */
+/* 남색 배경 위의 글자 = 흰색 */
+.st-key-editor_page_container [data-testid="stWidgetLabel"] *,
+.st-key-editor_page_container [data-testid="stCaptionContainer"] *,
+.st-key-editor_page_container [data-testid="stHeading"] *,
+.st-key-editor_page_container [data-testid="stText"] *,
+.st-key-editor_page_container [data-testid="stSpinner"] *,
+.st-key-editor_page_container [data-testid="stExpander"] summary,
+.st-key-editor_page_container [data-testid="stExpander"] summary *,
+.st-key-editor_page_container [data-testid="stFileUploaderFile"] *,
+.st-key-editor_page_container [data-testid="stMarkdownContainer"]:not([data-testid="stAlert"] *):not(button *) * {{
+    color: #ffffff !important;
+}}
+
+/* 밝은 상자(업로드 박스·입력칸·안내 상자) = 검정(진남색) 글자 */
+.st-key-editor_page_container [data-testid="stFileUploaderDropzone"] {{
+    background: #ffffff !important;
+    border: 1px dashed #9aa7c0 !important;
+}}
+
+.st-key-editor_page_container [data-testid="stFileUploaderDropzone"],
+.st-key-editor_page_container [data-testid="stFileUploaderDropzone"] * {{
+    color: #0d1c59 !important;
+}}
+
+.st-key-editor_page_container [data-testid="stFileUploaderDropzone"] button {{
+    background: #eef3fb !important;
+    border: 1px solid #9aa7c0 !important;
+}}
+
+.st-key-editor_page_container [data-testid="stAlert"] {{
+    background: #f4f7ff !important;
+}}
+
+.st-key-editor_page_container [data-testid="stAlert"] * {{
+    color: #0d1c59 !important;
+}}
+
+.st-key-editor_page_container input,
+.st-key-editor_page_container textarea {{
+    background: #ffffff !important;
+    color: #0d1c59 !important;
+}}
+
 .editor-file-error {{
     margin: 24px;
     padding: 22px;
@@ -1275,12 +1319,19 @@ elif st.session_state.page == "efficiency":
                 else:
                     st.warning("영구 저장 설정이 아직 없습니다. 지금 바꾼 이미지는 이 접속에서만 유지됩니다. "
                                "(설정 방법은 안내문 참고: Streamlit Secrets에 GITHUB_TOKEN, GITHUB_REPO 등록)")
+                add_title = st.checkbox("제목 글자('주요 언론 보도') 자동으로 넣기", value=True, key="kp_banner_title")
+                title_color = (0, 0, 0)
+                if add_title:
+                    pick = st.radio("제목 글자 색", ["검정", "흰색"], key="kp_banner_title_color", horizontal=True)
+                    title_color = (255, 255, 255) if pick == "흰색" else (0, 0, 0)
                 new_banner = st.file_uploader(
-                    "새 배너 이미지 (PNG/JPG, 권장 가로 1294 × 세로 304 픽셀, 제목 글자 포함한 완성본)",
+                    "새 배너 이미지 (PNG/JPG, 권장 가로 1294 × 세로 304 픽셀)",
                     type=["png", "jpg", "jpeg"], key="kp_banner_upload")
                 if new_banner is not None:
                     try:
-                        prepared, note = kepco_hwp.prepare_banner(new_banner.getvalue())
+                        prepared, note = kepco_hwp.prepare_banner(
+                            new_banner.getvalue(), add_title=add_title, title_color=title_color,
+                            template_bytes=load_kepco_template())
                         show_image(prepared, caption="변경될 배너 미리보기")
                         if note:
                             st.info(note)
