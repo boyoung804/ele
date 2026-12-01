@@ -1258,15 +1258,15 @@ elif st.session_state.page == "efficiency":
                     st.caption(f"마지막 수집 {ss.kp_collected_at} (한국시간) — 수집 시각의 최신 공개값이며 "
                                "실시간 가격을 보장하지 않습니다.")
 
-                st.markdown("### 🍂 상단 배너 이미지 (분기마다 교체)")
-                banner_bytes, banner_label = current_banner()
+                st.markdown("### 🍂 상단 배너 이미지")
+                banner_bytes, _ = current_banner()
                 if banner_bytes is None:
                     try:
                         banner_bytes = kepco_hwp.default_banner(load_kepco_template())
                     except Exception:
                         banner_bytes = None
                 if banner_bytes:
-                    show_image(banner_bytes, caption="현재 배너: " + banner_label)
+                    show_image(banner_bytes)
                 gh_conf = banner_github_conf()
                 if gh_conf:
                     st.caption("바꾼 이미지는 저장되어 다음에 접속해도 그대로 남습니다. "
