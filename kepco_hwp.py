@@ -276,10 +276,23 @@ def default_banner(template_bytes):
     return CFB.from_bytes(template_bytes).read(BANNER_STREAM)
 
 
-def prepare_banner(data):
+def _title_alpha(template_bytes):
+    """기본 배너에서 '주요 언론 보도' 제목 글자만 뽑아 투명도 지도(0~1)로 만든다."""
+    import numpy as np
+    from PIL import Image
+    base = Image.open(io.BytesIO(default_banner(template_bytes))).convert("L")
+    lum = np.asarray(base, dtype=float)
+    alpha = np.clip((110.0 - lum) / 60.0, 0.0, 1.0)   # 검정 글자일수록 1
+    region = np.zeros_like(alpha)
+    region[92:198, 495:1172] = 1.0                      # 제목이 있는 자리만
+    return alpha * region
+
+
+def prepare_banner(data, add_title=False, title_color=(0, 0, 0), template_bytes=None):
     """업로드한 이미지(png/jpg)를 양식 배너 크기(1294×304) PNG로 맞춘다.
 
     비율이 다르면 가운데를 기준으로 잘라 내고, 작은 이미지는 키운다.
+    add_title=True면 기본 배너의 제목('주요 언론 보도')을 같은 자리에 얹는다.
     반환: (png 바이트, 안내문 또는 '')
     """
     from PIL import Image, ImageOps
@@ -294,6 +307,13 @@ def prepare_banner(data):
     if im.width < BANNER_SIZE[0] * 0.7:
         note += (" " if note else "") + "이미지가 작아 인쇄하면 흐릴 수 있습니다."
     fitted = ImageOps.fit(im, BANNER_SIZE, Image.LANCZOS, centering=(0.5, 0.5))
+    if add_title and template_bytes:
+        import numpy as np
+        alpha = _title_alpha(template_bytes)
+        rgb = np.asarray(fitted.convert("RGB"), dtype=float)
+        color = np.array(title_color, dtype=float).reshape(1, 1, 3)
+        mixed = rgb * (1 - alpha[..., None]) + color * alpha[..., None]
+        fitted = Image.fromarray(mixed.round().astype("uint8"), "RGB").convert("RGBA")
     out = io.BytesIO()
     fitted.save(out, format="PNG", optimize=True)
     return out.getvalue(), note
